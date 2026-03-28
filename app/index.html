@@ -265,6 +265,40 @@
       line-height: 1.5;
     }
 
+    textarea {
+      width: 100%;
+      min-height: 180px;
+      resize: vertical;
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      font: 13px/1.5 "Courier New", monospace;
+    }
+
+    .microcopy {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .status-text {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+
+    .status-text.error {
+      color: var(--red);
+    }
+
+    .status-text.success {
+      color: var(--green);
+    }
+
     .sr-only {
       position: absolute;
       width: 1px;
@@ -371,6 +405,19 @@
           Margin uses 20x leverage. If equity drops to zero, the game ends.
         </section>
 
+        <section class="panel">
+          <p class="metric-label">Indicator Script</p>
+          <p class="microcopy">
+            Supports a safe subset of Pine Script: <code>indicator(...)</code>,
+            <code>plot(ta.sma(close, 9), ...)</code>, and <code>plot(ta.ema(close, 21), ...)</code>.
+          </p>
+          <textarea id="indicatorScriptInput" spellcheck="false"></textarea>
+          <div class="button-row">
+            <button id="applyIndicatorButton" class="ghost">Apply Indicator</button>
+          </div>
+          <p id="indicatorStatus" class="status-text">No custom indicator loaded.</p>
+        </section>
+
         <section id="logPanel" class="panel log" aria-live="polite"></section>
       </aside>
     </section>
@@ -389,7 +436,21 @@
     const MARKET_UPDATE_MS = 220;
     const PIPS_PER_PRICE_UNIT = 10000;
     const USD_PER_PIP_PER_10K = 1;
-    const HISTORY_LIMIT = 90;
+    const CANDLE_LIMIT = 48;
+    const TICKS_PER_CANDLE = 4;
+    const DEFAULT_INDICATOR_SCRIPT = [
+      'indicator("Trend Pack", overlay=true)',
+      'plot(ta.sma(close, 9), color=color.teal, title="SMA 9")',
+      'plot(ta.ema(close, 21), color=color.amber, title="EMA 21")'
+    ].join("\n");
+
+    function createCandle(open, high = open, low = open, close = open) {
+      return { open, high, low, close };
+    }
+
+    function createInitialCandles() {
+      return Array.from({ length: CANDLE_LIMIT }, () => createCandle(BASE_PRICE));
+    }
 
     const state = {
       mode: "running",
@@ -401,7 +462,12 @@
       cash: STARTING_CASH,
       realizedPnl: 0,
       position: null,
-      priceHistory: Array.from({ length: HISTORY_LIMIT }, () => BASE_PRICE),
+      candles: createInitialCandles(),
+      ticksIntoCandle: 0,
+      indicatorScript: DEFAULT_INDICATOR_SCRIPT,
+      indicatorMeta: { name: "Trend Pack" },
+      indicators: [],
+      indicatorError: "",
       log: [],
       fullscreen: false
     };
@@ -425,7 +491,10 @@
       sellButton: document.getElementById("sellButton"),
       closeButton: document.getElementById("closeButton"),
       resetButton: document.getElementById("resetButton"),
-      logPanel: document.getElementById("logPanel")
+      logPanel: document.getElementById("logPanel"),
+      indicatorScriptInput: document.getElementById("indicatorScriptInput"),
+      applyIndicatorButton: document.getElementById("applyIndicatorButton"),
+      indicatorStatus: document.getElementById("indicatorStatus")
     };
 
     function formatMoney(value) {
@@ -441,6 +510,188 @@
 
     function clamp(value, min, max) {
       return Math.max(min, Math.min(max, value));
+    }
+
+    function getSeriesBySource(source) {
+      return state.candles.map((candle) => candle[source]);
+    }
+
+    function calculateSma(values, length) {
+      const result = Array(values.length).fill(null);
+      let rollingSum = 0;
+      for (let index = 0; index < values.length; index += 1) {
+        rollingSum += values[index];
+        if (index >= length) {
+          rollingSum -= values[index - length];
+        }
+        if (index >= length - 1) {
+          result[index] = rollingSum / length;
+        }
+      }
+      return result;
+    }
+
+    function calculateEma(values, length) {
+      const result = Array(values.length).fill(null);
+      const multiplier = 2 / (length + 1);
+      let ema = null;
+      for (let index = 0; index < values.length; index += 1) {
+        const value = values[index];
+        if (ema === null) {
+          ema = value;
+        } else {
+          ema = ((value - ema) * multiplier) + ema;
+        }
+        if (index >= length - 1) {
+          result[index] = ema;
+        }
+      }
+      return result;
+    }
+
+    function parseColorToken(token) {
+      const palette = {
+        teal: "#0b7a75",
+        amber: "#c46d2d",
+        red: "#b42318",
+        green: "#0f8a42",
+        blue: "#225ea8",
+        white: "#f9f6ef"
+      };
+      if (!token) {
+        return "#225ea8";
+      }
+      const match = token.match(/color\.(\w+)/);
+      return match && palette[match[1]] ? palette[match[1]] : "#225ea8";
+    }
+
+    function evaluateIndicatorSpec(spec) {
+      const sourceValues = getSeriesBySource(spec.source);
+      if (spec.method === "sma") {
+        return calculateSma(sourceValues, spec.length);
+      }
+      if (spec.method === "ema") {
+        return calculateEma(sourceValues, spec.length);
+      }
+      return Array(sourceValues.length).fill(null);
+    }
+
+    function detectUnsupportedFeatures(lines) {
+      const featureChecks = [
+        { pattern: /\binput\.(int|bool|float|string)\s*\(/, label: "input.*" },
+        { pattern: /\bta\.pivot(high|low)\s*\(/, label: "ta.pivothigh / ta.pivotlow" },
+        { pattern: /\bplotshape\s*\(/, label: "plotshape(...)" },
+        { pattern: /\bbgcolor\s*\(/, label: "bgcolor(...)" },
+        { pattern: /\bline\.new\s*\(/, label: "line.new(...)" },
+        { pattern: /\blabel\.new\s*\(/, label: "label.new(...)" },
+        { pattern: /\bbox\.(new|set_)\s*\(/, label: "box.new / box.set_*" },
+        { pattern: /\btable\.(new|cell)\s*\(/, label: "table.new / table.cell" },
+        { pattern: /\bvar\s+(bool|float|int|string|box|table|label|line)\b/, label: "persistent var state" },
+        { pattern: /\bif\b/, label: "bar-by-bar conditional state logic" }
+      ];
+
+      return featureChecks
+        .filter((feature) => lines.some((line) => feature.pattern.test(line)))
+        .map((feature) => feature.label);
+    }
+
+    function compileIndicatorScript(script) {
+      const lines = script
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line && !line.startsWith("//"));
+
+      if (!lines.length) {
+        throw new Error("Indicator script is empty.");
+      }
+
+      const header = lines.find((line) => line.startsWith("indicator("));
+      if (!header) {
+        throw new Error("Missing indicator(...) declaration.");
+      }
+
+      const headerMatch = header.match(/indicator\(\s*"([^"]+)"/);
+      const indicatorName = headerMatch ? headerMatch[1] : "Custom Indicator";
+      const plotLines = lines.filter((line) => line.startsWith("plot("));
+
+      if (!plotLines.length) {
+        const unsupported = detectUnsupportedFeatures(lines);
+        if (unsupported.length) {
+          throw new Error(
+            `This Pine script uses unsupported features: ${unsupported.slice(0, 5).join(", ")}. ` +
+            "Currently supported: plot(ta.sma(...)) and plot(ta.ema(...))."
+          );
+        }
+        throw new Error("Add at least one supported plot(...) line.");
+      }
+
+      const indicators = plotLines.map((line, index) => {
+        const plotMatch = line.match(
+          /^plot\(\s*ta\.(sma|ema)\((open|high|low|close)\s*,\s*(\d+)\)\s*(?:,\s*(.*))?\)$/
+        );
+
+        if (!plotMatch) {
+          throw new Error(
+            "Only plot(ta.sma(source, length), ...) and plot(ta.ema(source, length), ...) are supported."
+          );
+        }
+
+        const optionsText = plotMatch[4] || "";
+        const titleMatch = optionsText.match(/title\s*=\s*"([^"]+)"/);
+        const length = Number(plotMatch[3]);
+
+        if (!Number.isInteger(length) || length < 1 || length > 200) {
+          throw new Error("Indicator length must be between 1 and 200.");
+        }
+
+        return {
+          method: plotMatch[1],
+          source: plotMatch[2],
+          length,
+          color: parseColorToken(optionsText),
+          title: titleMatch ? titleMatch[1] : `${plotMatch[1].toUpperCase()} ${length}`,
+          values: []
+        };
+      });
+
+      return {
+        name: indicatorName,
+        indicators
+      };
+    }
+
+    function refreshIndicators() {
+      state.indicators = state.indicators.map((indicator) => ({
+        ...indicator,
+        values: evaluateIndicatorSpec(indicator)
+      }));
+    }
+
+    function applyIndicatorScript(script, options = {}) {
+      const compiled = compileIndicatorScript(script);
+      state.indicatorScript = script;
+      state.indicatorMeta = { name: compiled.name };
+      state.indicators = compiled.indicators;
+      state.indicatorError = "";
+      refreshIndicators();
+      ui.indicatorScriptInput.value = script;
+      ui.indicatorStatus.textContent = `${compiled.name} loaded. ${compiled.indicators.length} plot(s) active.`;
+      ui.indicatorStatus.className = "status-text success";
+      if (!options.silent) {
+        addLog(`Loaded indicator: ${compiled.name}.`);
+      }
+    }
+
+    function handleIndicatorApply() {
+      try {
+        applyIndicatorScript(ui.indicatorScriptInput.value);
+        draw();
+      } catch (error) {
+        state.indicatorError = error.message;
+        ui.indicatorStatus.textContent = error.message;
+        ui.indicatorStatus.className = "status-text error";
+        addLog(`Indicator rejected. ${error.message}`, "loss");
+      }
     }
 
     function getMarginRequired(units, price) {
@@ -460,6 +711,37 @@
 
     function getEquity() {
       return state.cash + getOpenPnl();
+    }
+
+    function pushCandle(nextPrice) {
+      const previousClose = state.candles.length
+        ? state.candles[state.candles.length - 1].close
+        : BASE_PRICE;
+      state.candles.push(createCandle(previousClose, nextPrice, nextPrice, nextPrice));
+      if (state.candles.length > CANDLE_LIMIT) {
+        state.candles.shift();
+      }
+      state.ticksIntoCandle = 1;
+    }
+
+    function applyPriceToCandle(nextPrice) {
+      if (!state.candles.length) {
+        state.candles = [createCandle(nextPrice)];
+        state.ticksIntoCandle = 1;
+        return;
+      }
+
+      const currentCandle = state.candles[state.candles.length - 1];
+
+      if (state.ticksIntoCandle >= TICKS_PER_CANDLE) {
+        pushCandle(nextPrice);
+        return;
+      }
+
+      currentCandle.high = Math.max(currentCandle.high, nextPrice);
+      currentCandle.low = Math.min(currentCandle.low, nextPrice);
+      currentCandle.close = nextPrice;
+      state.ticksIntoCandle += 1;
     }
 
     function addLog(message, tone = "") {
@@ -561,9 +843,15 @@
       state.cash = STARTING_CASH;
       state.realizedPnl = 0;
       state.position = null;
-      state.priceHistory = Array.from({ length: HISTORY_LIMIT }, () => BASE_PRICE);
+      state.candles = createInitialCandles();
+      state.ticksIntoCandle = 0;
       state.log = [];
-      addLog("New game started. Read the tape and pick your trade.");
+      try {
+        applyIndicatorScript(state.indicatorScript, { silent: true });
+      } catch (error) {
+        state.indicatorError = error.message;
+      }
+      addLog("New game started. Read the candles and pick your trade.");
       syncHud();
       draw();
     }
@@ -572,10 +860,8 @@
       const safePrice = clamp(nextPrice, 0.92, 1.28);
       state.lastDelta = safePrice - state.price;
       state.price = safePrice;
-      state.priceHistory.push(state.price);
-      if (state.priceHistory.length > HISTORY_LIMIT) {
-        state.priceHistory.shift();
-      }
+      applyPriceToCandle(state.price);
+      refreshIndicators();
       syncHud();
       draw();
     }
@@ -595,10 +881,8 @@
         state.drift = (Math.random() - 0.5) * 0.00014;
       }
 
-      state.priceHistory.push(state.price);
-      if (state.priceHistory.length > HISTORY_LIMIT) {
-        state.priceHistory.shift();
-      }
+      applyPriceToCandle(state.price);
+      refreshIndicators();
 
       if (state.position && getEquity() <= 0) {
         state.cash = 0;
@@ -684,27 +968,65 @@
     }
 
     function drawPriceChart(x, y, width, height) {
-      const low = Math.min(...state.priceHistory) - 0.0025;
-      const high = Math.max(...state.priceHistory) + 0.0025;
+      const lows = state.candles.map((candle) => candle.low);
+      const highs = state.candles.map((candle) => candle.high);
+      const low = Math.min(...lows) - 0.0025;
+      const high = Math.max(...highs) + 0.0025;
       const range = Math.max(0.0001, high - low);
 
       drawGrid(x, y, width, height);
 
-      ctx.save();
-      ctx.beginPath();
-      state.priceHistory.forEach((price, index) => {
-        const px = x + (index / (state.priceHistory.length - 1)) * width;
-        const py = y + height - ((price - low) / range) * height;
-        if (index === 0) {
-          ctx.moveTo(px, py);
-        } else {
-          ctx.lineTo(px, py);
-        }
+      const candleWidth = width / state.candles.length;
+      const bodyWidth = Math.max(6, candleWidth * 0.58);
+
+      state.candles.forEach((candle, index) => {
+        const centerX = x + (index * candleWidth) + (candleWidth / 2);
+        const openY = y + height - (((candle.open - low) / range) * height);
+        const closeY = y + height - (((candle.close - low) / range) * height);
+        const highY = y + height - (((candle.high - low) / range) * height);
+        const lowY = y + height - (((candle.low - low) / range) * height);
+        const bodyTop = Math.min(openY, closeY);
+        const bodyHeight = Math.max(2, Math.abs(closeY - openY));
+        const bullish = candle.close >= candle.open;
+
+        ctx.save();
+        ctx.strokeStyle = bullish ? "#0f8a42" : "#b42318";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(centerX, highY);
+        ctx.lineTo(centerX, lowY);
+        ctx.stroke();
+
+        ctx.fillStyle = bullish ? "rgba(15, 138, 66, 0.78)" : "rgba(180, 35, 24, 0.78)";
+        ctx.strokeStyle = bullish ? "#0f8a42" : "#b42318";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(centerX - (bodyWidth / 2), bodyTop, bodyWidth, bodyHeight);
+        ctx.strokeRect(centerX - (bodyWidth / 2), bodyTop, bodyWidth, bodyHeight);
+        ctx.restore();
       });
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = state.lastDelta >= 0 ? "#0f8a42" : "#b42318";
-      ctx.stroke();
-      ctx.restore();
+
+      state.indicators.forEach((indicator) => {
+        ctx.save();
+        ctx.beginPath();
+        let started = false;
+        indicator.values.forEach((value, index) => {
+          if (value === null) {
+            return;
+          }
+          const centerX = x + (index * candleWidth) + (candleWidth / 2);
+          const valueY = y + height - (((value - low) / range) * height);
+          if (!started) {
+            ctx.moveTo(centerX, valueY);
+            started = true;
+          } else {
+            ctx.lineTo(centerX, valueY);
+          }
+        });
+        ctx.strokeStyle = indicator.color;
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.restore();
+      });
 
       if (state.position) {
         const entryRatio = (state.position.entryPrice - low) / range;
@@ -725,8 +1047,17 @@
       ctx.fillText(`EUR/USD ${formatPrice(state.price)}`, x, y - 12);
       ctx.font = "14px Georgia";
       ctx.fillStyle = state.lastDelta >= 0 ? "#0f8a42" : "#b42318";
+      const latestCandle = state.candles[state.candles.length - 1];
       const deltaText = `${state.lastDelta >= 0 ? "+" : ""}${formatPrice(state.lastDelta)}`;
-      ctx.fillText(`Last tick ${deltaText}`, x + width - 130, y - 12);
+      ctx.fillText(`C ${formatPrice(latestCandle.close)}  ${deltaText}`, x + width - 150, y - 12);
+
+      if (state.indicators.length) {
+        ctx.font = "13px Georgia";
+        state.indicators.forEach((indicator, index) => {
+          ctx.fillStyle = indicator.color;
+          ctx.fillText(indicator.title, x + 8 + (index * 92), y + height + 24);
+        });
+      }
     }
 
     function drawScoreboard(x, y, width) {
@@ -873,7 +1204,12 @@
           pair: "EUR/USD",
           price: Number(formatPrice(state.price)),
           lastDelta: Number(formatPrice(state.lastDelta)),
-          history: state.priceHistory.slice(-10).map((value) => Number(formatPrice(value)))
+          candles: state.candles.slice(-10).map((candle) => ({
+            open: Number(formatPrice(candle.open)),
+            high: Number(formatPrice(candle.high)),
+            low: Number(formatPrice(candle.low)),
+            close: Number(formatPrice(candle.close))
+          }))
         },
         account: {
           cash: Number(state.cash.toFixed(2)),
@@ -895,6 +1231,12 @@
           canSell: !ui.sellButton.disabled,
           canClose: !ui.closeButton.disabled
         },
+        indicators: state.indicators.map((indicator) => ({
+          title: indicator.title,
+          method: indicator.method,
+          source: indicator.source,
+          length: indicator.length
+        })),
         recentLog: state.log.slice(0, 5).map((entry) => entry.message)
       };
       return JSON.stringify(payload);
@@ -946,6 +1288,19 @@
           equity: Number(getEquity().toFixed(2)),
           mode: state.mode
         };
+      } else if (name === "indicator-compile") {
+        ui.indicatorScriptInput.value = [
+          'indicator("Fast Trend", overlay=true)',
+          'plot(ta.sma(close, 5), color=color.teal, title="SMA 5")',
+          'plot(ta.ema(close, 8), color=color.amber, title="EMA 8")'
+        ].join("\n");
+        handleIndicatorApply();
+        report = {
+          scenario: name,
+          success: state.indicators.length === 2 && state.indicatorMeta.name === "Fast Trend",
+          indicatorCount: state.indicators.length,
+          indicatorName: state.indicatorMeta.name
+        };
       }
 
       automationResultNode.textContent = JSON.stringify(report);
@@ -968,6 +1323,7 @@
     ui.sellButton.addEventListener("click", () => openPosition("short"));
     ui.closeButton.addEventListener("click", closePosition);
     ui.resetButton.addEventListener("click", resetGame);
+    ui.applyIndicatorButton.addEventListener("click", handleIndicatorApply);
 
     document.addEventListener("keydown", (event) => {
       if (event.key.toLowerCase() === "f") {
@@ -989,6 +1345,7 @@
       }
     };
 
+    ui.indicatorScriptInput.value = state.indicatorScript;
     resetGame();
     draw();
     animationFrameId = window.requestAnimationFrame(frame);
