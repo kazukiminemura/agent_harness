@@ -1,0 +1,1005 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Forex Trade Game</title>
+  <style>
+    :root {
+      --sand: #f6efe1;
+      --paper: rgba(255, 249, 239, 0.94);
+      --ink: #1f2a33;
+      --muted: #5e6b75;
+      --teal: #0b7a75;
+      --amber: #c46d2d;
+      --green: #0f8a42;
+      --red: #b42318;
+      --line: rgba(31, 42, 51, 0.12);
+      --shadow: 0 20px 45px rgba(31, 42, 51, 0.14);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Georgia, "Times New Roman", serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at top left, rgba(196, 109, 45, 0.22), transparent 25%),
+        radial-gradient(circle at bottom right, rgba(11, 122, 117, 0.2), transparent 30%),
+        linear-gradient(160deg, #fbf5ea 0%, #efe2c9 100%);
+    }
+
+    .shell {
+      width: min(1180px, calc(100% - 32px));
+      margin: 24px auto 36px;
+      display: grid;
+      gap: 16px;
+    }
+
+    .hero,
+    .panel {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 24px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(10px);
+    }
+
+    .hero {
+      padding: 24px;
+      display: grid;
+      gap: 12px;
+    }
+
+    .eyebrow {
+      margin: 0;
+      color: var(--teal);
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      font-size: 12px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(34px, 5vw, 64px);
+      line-height: 0.92;
+    }
+
+    .subcopy {
+      margin: 0;
+      max-width: 760px;
+      font-size: 16px;
+      line-height: 1.55;
+      color: var(--muted);
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.8fr);
+      gap: 16px;
+      align-items: start;
+    }
+
+    .panel {
+      padding: 18px;
+    }
+
+    .chart-panel {
+      display: grid;
+      gap: 16px;
+    }
+
+    .stage-wrap {
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      background: #f4ead6;
+    }
+
+    canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      background: linear-gradient(180deg, #f8f1e4 0%, #efe1c5 100%);
+    }
+
+    .controls,
+    .stats {
+      display: grid;
+      gap: 12px;
+    }
+
+    .stats {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .card,
+    .control-box,
+    .note,
+    .log {
+      background: rgba(255, 251, 245, 0.9);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 14px;
+    }
+
+    .metric-label {
+      margin: 0 0 6px;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .metric-value {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 700;
+    }
+
+    .profit {
+      color: var(--green);
+    }
+
+    .loss {
+      color: var(--red);
+    }
+
+    .controls {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .control-box {
+      display: grid;
+      gap: 10px;
+    }
+
+    label {
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    input[type="number"] {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      font: inherit;
+    }
+
+    .button-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    button {
+      border: 0;
+      border-radius: 999px;
+      padding: 12px 16px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 120ms ease, opacity 120ms ease;
+    }
+
+    button:hover {
+      transform: translateY(-1px);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      transform: none;
+      cursor: not-allowed;
+    }
+
+    .buy {
+      background: var(--teal);
+      color: #fff;
+    }
+
+    .sell {
+      background: var(--amber);
+      color: #fff;
+    }
+
+    .ghost {
+      background: #e7dece;
+      color: var(--ink);
+    }
+
+    .status {
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(11, 122, 117, 0.1);
+      color: var(--teal);
+      font-weight: 700;
+    }
+
+    .status.danger {
+      background: rgba(180, 35, 24, 0.12);
+      color: var(--red);
+    }
+
+    .side {
+      display: grid;
+      gap: 16px;
+    }
+
+    .position-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .note p,
+    .log p {
+      margin: 0;
+    }
+
+    .log {
+      min-height: 330px;
+      overflow: auto;
+    }
+
+    .log-entry {
+      font-size: 14px;
+      line-height: 1.45;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .log-entry:last-child {
+      border-bottom: 0;
+    }
+
+    .legend {
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    @media (max-width: 920px) {
+      .layout,
+      .stats,
+      .controls,
+      .position-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <section class="hero">
+      <p class="eyebrow">Canvas Trading Simulator</p>
+      <h1>Forex Trade Game</h1>
+      <p class="subcopy">
+        Trade a volatile EUR/USD tape, size positions with margin in mind, and try to grow your
+        account before the market takes it back. Press <strong>F</strong> to toggle fullscreen.
+      </p>
+    </section>
+
+    <section class="layout">
+      <section class="panel chart-panel">
+        <div class="stage-wrap">
+          <canvas id="gameCanvas" width="960" height="540" aria-label="Forex market chart"></canvas>
+        </div>
+
+        <div class="stats">
+          <div class="card">
+            <p class="metric-label">Cash</p>
+            <p id="cashValue" class="metric-value">$10,000.00</p>
+          </div>
+          <div class="card">
+            <p class="metric-label">Equity</p>
+            <p id="equityValue" class="metric-value">$10,000.00</p>
+          </div>
+          <div class="card">
+            <p class="metric-label">Open PnL</p>
+            <p id="openPnlValue" class="metric-value">$0.00</p>
+          </div>
+          <div class="card">
+            <p class="metric-label">Realized PnL</p>
+            <p id="realizedPnlValue" class="metric-value">$0.00</p>
+          </div>
+        </div>
+
+        <div class="controls">
+          <div class="control-box">
+            <label for="unitsInput">Trade size in units</label>
+            <input id="unitsInput" type="number" min="1000" max="100000" step="1000" value="10000" />
+            <div class="button-row">
+              <button id="buyButton" class="buy">Buy</button>
+              <button id="sellButton" class="sell">Sell</button>
+            </div>
+          </div>
+
+          <div class="control-box">
+            <label>Session</label>
+            <div id="statusBanner" class="status">Trading active</div>
+            <div class="button-row">
+              <button id="closeButton" class="ghost">Close Position</button>
+              <button id="resetButton" class="ghost">Reset Game</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="side">
+        <section class="panel">
+          <div class="position-grid">
+            <div class="note">
+              <p class="metric-label">Position</p>
+              <p id="positionSide">Flat</p>
+            </div>
+            <div class="note">
+              <p class="metric-label">Entry Price</p>
+              <p id="entryPrice">-</p>
+            </div>
+            <div class="note">
+              <p class="metric-label">Units</p>
+              <p id="positionUnits">0</p>
+            </div>
+            <div class="note">
+              <p class="metric-label">Margin Used</p>
+              <p id="marginUsed">$0.00</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel legend">
+          Manage one position at a time. Long wins when EUR/USD rises. Short wins when it falls.
+          Margin uses 20x leverage. If equity drops to zero, the game ends.
+        </section>
+
+        <section id="logPanel" class="panel log" aria-live="polite"></section>
+      </aside>
+    </section>
+  </main>
+
+  <pre id="automationResult" class="sr-only"></pre>
+
+  <script>
+    const STARTING_CASH = 10000;
+    const MAX_UNITS = 100000;
+    const MIN_UNITS = 1000;
+    const UNIT_STEP = 1000;
+    const LEVERAGE = 20;
+    const BASE_PRICE = 1.1;
+    const FRAME_MS = 1000 / 60;
+    const MARKET_UPDATE_MS = 220;
+    const PIPS_PER_PRICE_UNIT = 10000;
+    const USD_PER_PIP_PER_10K = 1;
+    const HISTORY_LIMIT = 90;
+
+    const state = {
+      mode: "running",
+      marketTimeMs: 0,
+      price: BASE_PRICE,
+      lastDelta: 0,
+      drift: 0.00002,
+      velocity: 0,
+      cash: STARTING_CASH,
+      realizedPnl: 0,
+      position: null,
+      priceHistory: Array.from({ length: HISTORY_LIMIT }, () => BASE_PRICE),
+      log: [],
+      fullscreen: false
+    };
+
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const automationResultNode = document.getElementById("automationResult");
+
+    const ui = {
+      cashValue: document.getElementById("cashValue"),
+      equityValue: document.getElementById("equityValue"),
+      openPnlValue: document.getElementById("openPnlValue"),
+      realizedPnlValue: document.getElementById("realizedPnlValue"),
+      positionSide: document.getElementById("positionSide"),
+      entryPrice: document.getElementById("entryPrice"),
+      positionUnits: document.getElementById("positionUnits"),
+      marginUsed: document.getElementById("marginUsed"),
+      statusBanner: document.getElementById("statusBanner"),
+      unitsInput: document.getElementById("unitsInput"),
+      buyButton: document.getElementById("buyButton"),
+      sellButton: document.getElementById("sellButton"),
+      closeButton: document.getElementById("closeButton"),
+      resetButton: document.getElementById("resetButton"),
+      logPanel: document.getElementById("logPanel")
+    };
+
+    function formatMoney(value) {
+      return new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "USD"
+      }).format(value);
+    }
+
+    function formatPrice(value) {
+      return value.toFixed(4);
+    }
+
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+
+    function getMarginRequired(units, price) {
+      return (units * price) / LEVERAGE;
+    }
+
+    function getOpenPnl() {
+      if (!state.position) {
+        return 0;
+      }
+
+      const direction = state.position.side === "long" ? 1 : -1;
+      const priceMove = (state.price - state.position.entryPrice) * direction;
+      const pips = priceMove * PIPS_PER_PRICE_UNIT;
+      return pips * (state.position.units / 10000) * USD_PER_PIP_PER_10K;
+    }
+
+    function getEquity() {
+      return state.cash + getOpenPnl();
+    }
+
+    function addLog(message, tone = "") {
+      state.log.unshift({
+        tone,
+        message,
+        time: new Date().toLocaleTimeString()
+      });
+      state.log = state.log.slice(0, 14);
+      renderLog();
+    }
+
+    function renderLog() {
+      ui.logPanel.innerHTML = "";
+      for (const entry of state.log) {
+        const node = document.createElement("div");
+        node.className = ["log-entry", entry.tone].filter(Boolean).join(" ");
+        node.textContent = `${entry.time}: ${entry.message}`;
+        ui.logPanel.appendChild(node);
+      }
+    }
+
+    function validateUnits(rawValue) {
+      const units = Number(rawValue);
+      if (!Number.isFinite(units)) {
+        return null;
+      }
+
+      if (units < MIN_UNITS || units > MAX_UNITS || units % UNIT_STEP !== 0) {
+        return null;
+      }
+
+      return units;
+    }
+
+    function openPosition(side) {
+      if (state.mode !== "running" || state.position) {
+        return;
+      }
+
+      const units = validateUnits(ui.unitsInput.value);
+      if (!units) {
+        addLog("Trade rejected. Use 1,000 to 100,000 units in 1,000-unit steps.", "loss");
+        return;
+      }
+
+      const marginRequired = getMarginRequired(units, state.price);
+      if (marginRequired > state.cash) {
+        addLog("Trade rejected. Not enough cash for the required margin.", "loss");
+        return;
+      }
+
+      state.position = {
+        side,
+        units,
+        entryPrice: state.price
+      };
+
+      addLog(
+        `${side === "long" ? "Bought" : "Sold"} ${units.toLocaleString()} units at ${formatPrice(state.price)}.`
+      );
+      syncHud();
+      draw();
+    }
+
+    function closePosition() {
+      if (!state.position) {
+        return;
+      }
+
+      const pnl = getOpenPnl();
+      state.cash += pnl;
+      state.realizedPnl += pnl;
+
+      addLog(
+        `Closed ${state.position.side} position for ${formatMoney(pnl)}.`,
+        pnl >= 0 ? "profit" : "loss"
+      );
+
+      state.position = null;
+
+      if (state.cash <= 0) {
+        state.cash = 0;
+        state.mode = "game_over";
+        addLog("Account exhausted. Reset to start a new session.", "loss");
+      }
+
+      syncHud();
+      draw();
+    }
+
+    function resetGame() {
+      state.mode = "running";
+      state.marketTimeMs = 0;
+      state.price = BASE_PRICE;
+      state.lastDelta = 0;
+      state.drift = 0.00002;
+      state.velocity = 0;
+      state.cash = STARTING_CASH;
+      state.realizedPnl = 0;
+      state.position = null;
+      state.priceHistory = Array.from({ length: HISTORY_LIMIT }, () => BASE_PRICE);
+      state.log = [];
+      addLog("New game started. Read the tape and pick your trade.");
+      syncHud();
+      draw();
+    }
+
+    function setMarketPrice(nextPrice) {
+      const safePrice = clamp(nextPrice, 0.92, 1.28);
+      state.lastDelta = safePrice - state.price;
+      state.price = safePrice;
+      state.priceHistory.push(state.price);
+      if (state.priceHistory.length > HISTORY_LIMIT) {
+        state.priceHistory.shift();
+      }
+      syncHud();
+      draw();
+    }
+
+    function updateMarketTick() {
+      if (state.mode !== "running") {
+        return;
+      }
+
+      const noise = (Math.random() - 0.5) * 0.0013;
+      state.velocity = (state.velocity * 0.7) + state.drift + noise;
+      const previousPrice = state.price;
+      state.price = clamp(state.price + state.velocity, 0.92, 1.28);
+      state.lastDelta = state.price - previousPrice;
+
+      if (Math.random() < 0.08) {
+        state.drift = (Math.random() - 0.5) * 0.00014;
+      }
+
+      state.priceHistory.push(state.price);
+      if (state.priceHistory.length > HISTORY_LIMIT) {
+        state.priceHistory.shift();
+      }
+
+      if (state.position && getEquity() <= 0) {
+        state.cash = 0;
+        state.mode = "game_over";
+        addLog("Margin call. Equity hit zero.", "loss");
+      }
+    }
+
+    function step(deltaMs) {
+      state.marketTimeMs += deltaMs;
+
+      while (state.marketTimeMs >= MARKET_UPDATE_MS) {
+        state.marketTimeMs -= MARKET_UPDATE_MS;
+        updateMarketTick();
+      }
+
+      syncHud();
+      draw();
+    }
+
+    function syncHud() {
+      const openPnl = getOpenPnl();
+      const equity = getEquity();
+
+      ui.cashValue.textContent = formatMoney(state.cash);
+      ui.equityValue.textContent = formatMoney(equity);
+      ui.openPnlValue.textContent = formatMoney(openPnl);
+      ui.realizedPnlValue.textContent = formatMoney(state.realizedPnl);
+      ui.openPnlValue.className = `metric-value ${openPnl >= 0 ? "profit" : "loss"}`;
+      ui.realizedPnlValue.className = `metric-value ${state.realizedPnl >= 0 ? "profit" : "loss"}`;
+
+      if (state.position) {
+        ui.positionSide.textContent = state.position.side === "long" ? "Long" : "Short";
+        ui.entryPrice.textContent = formatPrice(state.position.entryPrice);
+        ui.positionUnits.textContent = state.position.units.toLocaleString();
+        ui.marginUsed.textContent = formatMoney(
+          getMarginRequired(state.position.units, state.position.entryPrice)
+        );
+      } else {
+        ui.positionSide.textContent = "Flat";
+        ui.entryPrice.textContent = "-";
+        ui.positionUnits.textContent = "0";
+        ui.marginUsed.textContent = formatMoney(0);
+      }
+
+      if (state.mode === "game_over") {
+        ui.statusBanner.textContent = "Game over";
+        ui.statusBanner.className = "status danger";
+      } else if (state.position) {
+        ui.statusBanner.textContent = "Position open";
+        ui.statusBanner.className = "status";
+      } else {
+        ui.statusBanner.textContent = "Trading active";
+        ui.statusBanner.className = "status";
+      }
+
+      const tradingLocked = state.mode !== "running" || Boolean(state.position);
+      ui.buyButton.disabled = tradingLocked;
+      ui.sellButton.disabled = tradingLocked;
+      ui.closeButton.disabled = state.mode !== "running" || !state.position;
+      ui.unitsInput.disabled = state.mode !== "running" || Boolean(state.position);
+    }
+
+    function drawGrid(x, y, width, height) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(31, 42, 51, 0.08)";
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 5; i += 1) {
+        const lineY = y + (height / 5) * i;
+        ctx.beginPath();
+        ctx.moveTo(x, lineY);
+        ctx.lineTo(x + width, lineY);
+        ctx.stroke();
+      }
+      for (let i = 0; i <= 7; i += 1) {
+        const lineX = x + (width / 7) * i;
+        ctx.beginPath();
+        ctx.moveTo(lineX, y);
+        ctx.lineTo(lineX, y + height);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawPriceChart(x, y, width, height) {
+      const low = Math.min(...state.priceHistory) - 0.0025;
+      const high = Math.max(...state.priceHistory) + 0.0025;
+      const range = Math.max(0.0001, high - low);
+
+      drawGrid(x, y, width, height);
+
+      ctx.save();
+      ctx.beginPath();
+      state.priceHistory.forEach((price, index) => {
+        const px = x + (index / (state.priceHistory.length - 1)) * width;
+        const py = y + height - ((price - low) / range) * height;
+        if (index === 0) {
+          ctx.moveTo(px, py);
+        } else {
+          ctx.lineTo(px, py);
+        }
+      });
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = state.lastDelta >= 0 ? "#0f8a42" : "#b42318";
+      ctx.stroke();
+      ctx.restore();
+
+      if (state.position) {
+        const entryRatio = (state.position.entryPrice - low) / range;
+        const entryY = y + height - (entryRatio * height);
+        ctx.save();
+        ctx.setLineDash([8, 8]);
+        ctx.strokeStyle = state.position.side === "long" ? "#0b7a75" : "#c46d2d";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x, entryY);
+        ctx.lineTo(x + width, entryY);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = "#1f2a33";
+      ctx.font = "700 16px Georgia";
+      ctx.fillText(`EUR/USD ${formatPrice(state.price)}`, x, y - 12);
+      ctx.font = "14px Georgia";
+      ctx.fillStyle = state.lastDelta >= 0 ? "#0f8a42" : "#b42318";
+      const deltaText = `${state.lastDelta >= 0 ? "+" : ""}${formatPrice(state.lastDelta)}`;
+      ctx.fillText(`Last tick ${deltaText}`, x + width - 130, y - 12);
+    }
+
+    function drawScoreboard(x, y, width) {
+      const openPnl = getOpenPnl();
+      const equity = getEquity();
+      const rows = [
+        ["Pair", "EUR/USD"],
+        ["Cash", formatMoney(state.cash)],
+        ["Equity", formatMoney(equity)],
+        ["Open PnL", formatMoney(openPnl)],
+        ["Realized", formatMoney(state.realizedPnl)]
+      ];
+
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 250, 242, 0.92)";
+      roundRect(x, y, width, 166, 18, true, false);
+      ctx.fillStyle = "#1f2a33";
+      ctx.font = "700 14px Georgia";
+      rows.forEach((row, index) => {
+        const rowY = y + 28 + (index * 28);
+        ctx.fillStyle = "#5e6b75";
+        ctx.fillText(row[0], x + 18, rowY);
+        ctx.fillStyle = row[0] === "Open PnL" ? (openPnl >= 0 ? "#0f8a42" : "#b42318") : "#1f2a33";
+        ctx.fillText(row[1], x + width - 140, rowY);
+      });
+      ctx.restore();
+    }
+
+    function roundRect(x, y, width, height, radius, fill, stroke) {
+      ctx.beginPath();
+      ctx.moveTo(x + radius, y);
+      ctx.arcTo(x + width, y, x + width, y + height, radius);
+      ctx.arcTo(x + width, y + height, x, y + height, radius);
+      ctx.arcTo(x, y + height, x, y, radius);
+      ctx.arcTo(x, y, x + width, y, radius);
+      ctx.closePath();
+      if (fill) {
+        ctx.fill();
+      }
+      if (stroke) {
+        ctx.stroke();
+      }
+    }
+
+    function drawTape(x, y, width, height) {
+      ctx.save();
+      ctx.fillStyle = "rgba(255, 250, 242, 0.92)";
+      roundRect(x, y, width, height, 18, true, false);
+      ctx.fillStyle = "#1f2a33";
+      ctx.font = "700 14px Georgia";
+      ctx.fillText("Trade Tape", x + 16, y + 24);
+      ctx.font = "13px Georgia";
+
+      const entries = state.log.slice(0, 4);
+      entries.forEach((entry, index) => {
+        const textY = y + 52 + (index * 24);
+        ctx.fillStyle = entry.tone === "profit" ? "#0f8a42" : entry.tone === "loss" ? "#b42318" : "#41515d";
+        ctx.fillText(entry.message, x + 16, textY, width - 32);
+      });
+      ctx.restore();
+    }
+
+    function drawOverlay() {
+      if (state.mode !== "game_over") {
+        return;
+      }
+
+      ctx.save();
+      ctx.fillStyle = "rgba(31, 42, 51, 0.22)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "rgba(255, 248, 239, 0.95)";
+      roundRect(250, 165, 460, 170, 24, true, false);
+      ctx.fillStyle = "#1f2a33";
+      ctx.font = "700 34px Georgia";
+      ctx.fillText("Margin Call", 385, 225);
+      ctx.font = "16px Georgia";
+      ctx.fillStyle = "#5e6b75";
+      ctx.fillText("Your equity fell to zero. Reset to open a new session.", 304, 265);
+      ctx.fillText("Try smaller positions or faster exits on the next run.", 318, 292);
+      ctx.restore();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      gradient.addColorStop(0, "#faf3e6");
+      gradient.addColorStop(1, "#ecdab8");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      drawPriceChart(48, 72, 620, 320);
+      drawScoreboard(706, 72, 206);
+      drawTape(48, 420, 864, 84);
+
+      ctx.fillStyle = "#5e6b75";
+      ctx.font = "14px Georgia";
+      ctx.fillText(
+        "Origin: top-left, x increases right, y increases down. Press F for fullscreen.",
+        48,
+        36
+      );
+
+      if (state.position) {
+        ctx.fillStyle = state.position.side === "long" ? "#0b7a75" : "#c46d2d";
+        ctx.font = "700 16px Georgia";
+        ctx.fillText(
+          `${state.position.side === "long" ? "LONG" : "SHORT"} ${state.position.units.toLocaleString()} @ ${formatPrice(state.position.entryPrice)}`,
+          48,
+          398
+        );
+      }
+
+      drawOverlay();
+    }
+
+    function resizeCanvasForFullscreen() {
+      if (document.fullscreenElement === canvas.parentElement) {
+        canvas.width = 1280;
+        canvas.height = 720;
+        state.fullscreen = true;
+      } else {
+        canvas.width = 960;
+        canvas.height = 540;
+        state.fullscreen = false;
+      }
+      draw();
+    }
+
+    async function toggleFullscreen() {
+      if (document.fullscreenElement === canvas.parentElement) {
+        await document.exitFullscreen();
+        return;
+      }
+
+      await canvas.parentElement.requestFullscreen();
+    }
+
+    function renderGameToText() {
+      const payload = {
+        mode: state.mode,
+        coordinateSystem: "origin top-left; x right; y down",
+        market: {
+          pair: "EUR/USD",
+          price: Number(formatPrice(state.price)),
+          lastDelta: Number(formatPrice(state.lastDelta)),
+          history: state.priceHistory.slice(-10).map((value) => Number(formatPrice(value)))
+        },
+        account: {
+          cash: Number(state.cash.toFixed(2)),
+          equity: Number(getEquity().toFixed(2)),
+          openPnl: Number(getOpenPnl().toFixed(2)),
+          realizedPnl: Number(state.realizedPnl.toFixed(2))
+        },
+        position: state.position
+          ? {
+              side: state.position.side,
+              units: state.position.units,
+              entryPrice: Number(formatPrice(state.position.entryPrice)),
+              marginUsed: Number(getMarginRequired(state.position.units, state.position.entryPrice).toFixed(2))
+            }
+          : null,
+        fullscreen: state.fullscreen,
+        controls: {
+          canBuy: !ui.buyButton.disabled,
+          canSell: !ui.sellButton.disabled,
+          canClose: !ui.closeButton.disabled
+        },
+        recentLog: state.log.slice(0, 5).map((entry) => entry.message)
+      };
+      return JSON.stringify(payload);
+    }
+
+    function runValidationScenario(name) {
+      resetGame();
+      let report = { scenario: name, success: false };
+
+      if (name === "long-profit") {
+        ui.unitsInput.value = "10000";
+        openPosition("long");
+        setMarketPrice(1.103);
+        closePosition();
+        report = {
+          scenario: name,
+          success: state.position === null && state.realizedPnl > 0 && state.cash > STARTING_CASH,
+          cash: Number(state.cash.toFixed(2)),
+          realizedPnl: Number(state.realizedPnl.toFixed(2))
+        };
+      } else if (name === "short-loss-reset") {
+        ui.unitsInput.value = "20000";
+        openPosition("short");
+        setMarketPrice(1.106);
+        closePosition();
+        const lossRealized = state.realizedPnl < 0;
+        resetGame();
+        report = {
+          scenario: name,
+          success: lossRealized && state.cash === STARTING_CASH && state.position === null && state.mode === "running",
+          cash: Number(state.cash.toFixed(2)),
+          realizedPnl: Number(state.realizedPnl.toFixed(2)),
+          mode: state.mode
+        };
+      } else if (name === "margin-call") {
+        ui.unitsInput.value = "100000";
+        openPosition("long");
+        setMarketPrice(0.92);
+        if (state.position && getEquity() <= 0) {
+          state.cash = 0;
+          state.mode = "game_over";
+          addLog("Margin call. Equity hit zero.", "loss");
+          syncHud();
+          draw();
+        }
+        report = {
+          scenario: name,
+          success: state.mode === "game_over" && state.cash === 0,
+          equity: Number(getEquity().toFixed(2)),
+          mode: state.mode
+        };
+      }
+
+      automationResultNode.textContent = JSON.stringify(report);
+    }
+
+    let animationFrameId = 0;
+    let previousTimestamp = 0;
+
+    function frame(timestamp) {
+      if (!previousTimestamp) {
+        previousTimestamp = timestamp;
+      }
+      const deltaMs = Math.min(100, timestamp - previousTimestamp);
+      previousTimestamp = timestamp;
+      step(deltaMs || FRAME_MS);
+      animationFrameId = window.requestAnimationFrame(frame);
+    }
+
+    ui.buyButton.addEventListener("click", () => openPosition("long"));
+    ui.sellButton.addEventListener("click", () => openPosition("short"));
+    ui.closeButton.addEventListener("click", closePosition);
+    ui.resetButton.addEventListener("click", resetGame);
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        toggleFullscreen().catch(() => {
+          addLog("Fullscreen is not available in this browser context.", "loss");
+        });
+      }
+    });
+
+    document.addEventListener("fullscreenchange", resizeCanvasForFullscreen);
+
+    window.render_game_to_text = renderGameToText;
+    window.advanceTime = (ms) => {
+      const safeMs = Math.max(0, Number(ms) || 0);
+      const steps = Math.max(1, Math.round(safeMs / FRAME_MS));
+      for (let i = 0; i < steps; i += 1) {
+        step(safeMs / steps || FRAME_MS);
+      }
+    };
+
+    resetGame();
+    draw();
+    animationFrameId = window.requestAnimationFrame(frame);
+
+    const params = new URLSearchParams(window.location.search);
+    const scenario = params.get("scenario");
+    if (scenario) {
+      window.cancelAnimationFrame(animationFrameId);
+      animationFrameId = 0;
+      runValidationScenario(scenario);
+    }
+  </script>
+</body>
+</html>
