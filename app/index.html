@@ -105,6 +105,13 @@
       height: auto;
       display: block;
       background: linear-gradient(180deg, #f8f1e4 0%, #efe1c5 100%);
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+    }
+
+    canvas.dragging {
+      cursor: grabbing;
     }
 
     .controls,
@@ -177,6 +184,10 @@
       display: flex;
       flex-wrap: wrap;
       gap: 10px;
+    }
+
+    .button-row.tight button {
+      padding: 10px 14px;
     }
 
     button {
@@ -374,6 +385,12 @@
               <button id="closeButton" class="ghost">Close Position</button>
               <button id="resetButton" class="ghost">Reset Game</button>
             </div>
+            <div class="button-row tight">
+              <button id="backHistoryButton" class="ghost">Past</button>
+              <button id="forwardHistoryButton" class="ghost">Forward</button>
+              <button id="latestHistoryButton" class="ghost">Live</button>
+            </div>
+            <p id="historyStatus" class="status-text">Viewing latest candles.</p>
           </div>
         </div>
       </section>
@@ -436,8 +453,10 @@
     const MARKET_UPDATE_MS = 220;
     const PIPS_PER_PRICE_UNIT = 10000;
     const USD_PER_PIP_PER_10K = 1;
-    const CANDLE_LIMIT = 48;
+    const CANDLE_VIEW_COUNT = 48;
+    const CANDLE_HISTORY_LIMIT = 240;
     const TICKS_PER_CANDLE = 4;
+    const STARTUP_WARMUP_CANDLES = 80;
     const DEFAULT_INDICATOR_SCRIPT = [
       'indicator("Trend Pack", overlay=true)',
       'plot(ta.sma(close, 9), color=color.teal, title="SMA 9")',
@@ -449,7 +468,32 @@
     }
 
     function createInitialCandles() {
-      return Array.from({ length: CANDLE_LIMIT }, () => createCandle(BASE_PRICE));
+      return Array.from({ length: CANDLE_VIEW_COUNT }, () => createCandle(BASE_PRICE));
+    }
+
+    function generateBootstrapCandles() {
+      const candles = [];
+      let price = BASE_PRICE;
+
+      for (let index = 0; index < STARTUP_WARMUP_CANDLES; index += 1) {
+        const open = price;
+        let high = open;
+        let low = open;
+        let close = open;
+
+        for (let step = 0; step < TICKS_PER_CANDLE; step += 1) {
+          const noise = (Math.random() - 0.5) * 0.0022;
+          const drift = Math.sin(index / 7) * 0.00018;
+          close = clamp(close + noise + drift, 0.92, 1.28);
+          high = Math.max(high, close);
+          low = Math.min(low, close);
+        }
+
+        candles.push(createCandle(open, high, low, close));
+        price = close;
+      }
+
+      return candles;
     }
 
     const state = {
@@ -464,12 +508,14 @@
       position: null,
       candles: createInitialCandles(),
       ticksIntoCandle: 0,
+      historyOffset: 0,
       indicatorScript: DEFAULT_INDICATOR_SCRIPT,
       indicatorMeta: { name: "Trend Pack" },
       indicators: [],
       indicatorError: "",
       log: [],
-      fullscreen: false
+      fullscreen: false,
+      dragState: null
     };
 
     const canvas = document.getElementById("gameCanvas");
@@ -491,6 +537,10 @@
       sellButton: document.getElementById("sellButton"),
       closeButton: document.getElementById("closeButton"),
       resetButton: document.getElementById("resetButton"),
+      backHistoryButton: document.getElementById("backHistoryButton"),
+      forwardHistoryButton: document.getElementById("forwardHistoryButton"),
+      latestHistoryButton: document.getElementById("latestHistoryButton"),
+      historyStatus: document.getElementById("historyStatus"),
       logPanel: document.getElementById("logPanel"),
       indicatorScriptInput: document.getElementById("indicatorScriptInput"),
       applyIndicatorButton: document.getElementById("applyIndicatorButton"),
@@ -514,6 +564,51 @@
 
     function getSeriesBySource(source) {
       return state.candles.map((candle) => candle[source]);
+    }
+
+    function getVisibleCandles() {
+      const total = state.candles.length;
+      const end = total - state.historyOffset;
+      const start = Math.max(0, end - CANDLE_VIEW_COUNT);
+      return state.candles.slice(start, Math.max(start, end));
+    }
+
+    function getMaxHistoryOffset() {
+      return Math.max(0, state.candles.length - CANDLE_VIEW_COUNT);
+    }
+
+    function setHistoryOffset(nextOffset) {
+      state.historyOffset = clamp(nextOffset, 0, getMaxHistoryOffset());
+      syncHud();
+      draw();
+    }
+
+    function beginHistoryDrag(clientX) {
+      state.dragState = {
+        startX: clientX,
+        startOffset: state.historyOffset
+      };
+      canvas.classList.add("dragging");
+    }
+
+    function updateHistoryDrag(clientX) {
+      if (!state.dragState) {
+        return;
+      }
+
+      const dragDistance = clientX - state.dragState.startX;
+      const candleWidth = 620 / CANDLE_VIEW_COUNT;
+      const candleShift = Math.round(dragDistance / Math.max(1, candleWidth));
+      setHistoryOffset(state.dragState.startOffset + candleShift);
+    }
+
+    function endHistoryDrag() {
+      if (!state.dragState) {
+        return;
+      }
+
+      state.dragState = null;
+      canvas.classList.remove("dragging");
     }
 
     function calculateSma(values, length) {
@@ -718,7 +813,7 @@
         ? state.candles[state.candles.length - 1].close
         : BASE_PRICE;
       state.candles.push(createCandle(previousClose, nextPrice, nextPrice, nextPrice));
-      if (state.candles.length > CANDLE_LIMIT) {
+      if (state.candles.length > CANDLE_HISTORY_LIMIT) {
         state.candles.shift();
       }
       state.ticksIntoCandle = 1;
@@ -843,15 +938,17 @@
       state.cash = STARTING_CASH;
       state.realizedPnl = 0;
       state.position = null;
-      state.candles = createInitialCandles();
-      state.ticksIntoCandle = 0;
+      state.candles = generateBootstrapCandles();
+      state.price = state.candles[state.candles.length - 1].close;
+      state.historyOffset = 0;
+      state.ticksIntoCandle = TICKS_PER_CANDLE;
       state.log = [];
       try {
         applyIndicatorScript(state.indicatorScript, { silent: true });
       } catch (error) {
         state.indicatorError = error.message;
       }
-      addLog("New game started. Read the candles and pick your trade.");
+      addLog("New game started. History loaded. Read the candles and pick your trade.");
       syncHud();
       draw();
     }
@@ -944,6 +1041,17 @@
       ui.sellButton.disabled = tradingLocked;
       ui.closeButton.disabled = state.mode !== "running" || !state.position;
       ui.unitsInput.disabled = state.mode !== "running" || Boolean(state.position);
+      ui.backHistoryButton.disabled = getMaxHistoryOffset() === 0 || state.historyOffset >= getMaxHistoryOffset();
+      ui.forwardHistoryButton.disabled = state.historyOffset === 0;
+      ui.latestHistoryButton.disabled = state.historyOffset === 0;
+
+      if (state.historyOffset === 0) {
+        ui.historyStatus.textContent = "Viewing latest candles.";
+      } else if (state.dragState) {
+        ui.historyStatus.textContent = `Dragging through ${state.historyOffset} candle(s) back.`;
+      } else {
+        ui.historyStatus.textContent = `Viewing ${state.historyOffset} candle(s) back from live.`;
+      }
     }
 
     function drawGrid(x, y, width, height) {
@@ -968,18 +1076,20 @@
     }
 
     function drawPriceChart(x, y, width, height) {
-      const lows = state.candles.map((candle) => candle.low);
-      const highs = state.candles.map((candle) => candle.high);
+      const visibleCandles = getVisibleCandles();
+      const lows = visibleCandles.map((candle) => candle.low);
+      const highs = visibleCandles.map((candle) => candle.high);
       const low = Math.min(...lows) - 0.0025;
       const high = Math.max(...highs) + 0.0025;
       const range = Math.max(0.0001, high - low);
 
       drawGrid(x, y, width, height);
 
-      const candleWidth = width / state.candles.length;
+      const totalVisible = Math.max(1, visibleCandles.length);
+      const candleWidth = width / totalVisible;
       const bodyWidth = Math.max(6, candleWidth * 0.58);
 
-      state.candles.forEach((candle, index) => {
+      visibleCandles.forEach((candle, index) => {
         const centerX = x + (index * candleWidth) + (candleWidth / 2);
         const openY = y + height - (((candle.open - low) / range) * height);
         const closeY = y + height - (((candle.close - low) / range) * height);
@@ -1005,11 +1115,13 @@
         ctx.restore();
       });
 
+      const indicatorStart = Math.max(0, state.candles.length - state.historyOffset - visibleCandles.length);
       state.indicators.forEach((indicator) => {
         ctx.save();
         ctx.beginPath();
         let started = false;
-        indicator.values.forEach((value, index) => {
+        const visibleValues = indicator.values.slice(indicatorStart, indicatorStart + visibleCandles.length);
+        visibleValues.forEach((value, index) => {
           if (value === null) {
             return;
           }
@@ -1047,9 +1159,10 @@
       ctx.fillText(`EUR/USD ${formatPrice(state.price)}`, x, y - 12);
       ctx.font = "14px Georgia";
       ctx.fillStyle = state.lastDelta >= 0 ? "#0f8a42" : "#b42318";
-      const latestCandle = state.candles[state.candles.length - 1];
+      const lastVisibleCandle = visibleCandles[visibleCandles.length - 1];
       const deltaText = `${state.lastDelta >= 0 ? "+" : ""}${formatPrice(state.lastDelta)}`;
-      ctx.fillText(`C ${formatPrice(latestCandle.close)}  ${deltaText}`, x + width - 150, y - 12);
+      const headerLabel = state.historyOffset === 0 ? "Live" : `Past -${state.historyOffset}`;
+      ctx.fillText(`${headerLabel} C ${formatPrice(lastVisibleCandle.close)}  ${deltaText}`, x + width - 210, y - 12);
 
       if (state.indicators.length) {
         ctx.font = "13px Georgia";
@@ -1231,6 +1344,11 @@
           canSell: !ui.sellButton.disabled,
           canClose: !ui.closeButton.disabled
         },
+        historyView: {
+          offset: state.historyOffset,
+          maxOffset: getMaxHistoryOffset(),
+          visibleCandles: getVisibleCandles().length
+        },
         indicators: state.indicators.map((indicator) => ({
           title: indicator.title,
           method: indicator.method,
@@ -1249,7 +1367,7 @@
       if (name === "long-profit") {
         ui.unitsInput.value = "10000";
         openPosition("long");
-        setMarketPrice(1.103);
+        setMarketPrice(state.price + 0.003);
         closePosition();
         report = {
           scenario: name,
@@ -1260,7 +1378,7 @@
       } else if (name === "short-loss-reset") {
         ui.unitsInput.value = "20000";
         openPosition("short");
-        setMarketPrice(1.106);
+        setMarketPrice(state.price + 0.003);
         closePosition();
         const lossRealized = state.realizedPnl < 0;
         resetGame();
@@ -1323,7 +1441,28 @@
     ui.sellButton.addEventListener("click", () => openPosition("short"));
     ui.closeButton.addEventListener("click", closePosition);
     ui.resetButton.addEventListener("click", resetGame);
+    ui.backHistoryButton.addEventListener("click", () => setHistoryOffset(state.historyOffset + 12));
+    ui.forwardHistoryButton.addEventListener("click", () => setHistoryOffset(state.historyOffset - 12));
+    ui.latestHistoryButton.addEventListener("click", () => setHistoryOffset(0));
     ui.applyIndicatorButton.addEventListener("click", handleIndicatorApply);
+    canvas.addEventListener("pointerdown", (event) => {
+      beginHistoryDrag(event.clientX);
+      if (canvas.setPointerCapture) {
+        canvas.setPointerCapture(event.pointerId);
+      }
+    });
+    canvas.addEventListener("pointermove", (event) => {
+      updateHistoryDrag(event.clientX);
+    });
+    canvas.addEventListener("pointerup", () => {
+      endHistoryDrag();
+    });
+    canvas.addEventListener("pointercancel", () => {
+      endHistoryDrag();
+    });
+    canvas.addEventListener("lostpointercapture", () => {
+      endHistoryDrag();
+    });
 
     document.addEventListener("keydown", (event) => {
       if (event.key.toLowerCase() === "f") {
