@@ -114,6 +114,46 @@
       cursor: grabbing;
     }
 
+    body.chart-maximized .shell {
+      width: min(1440px, calc(100% - 24px));
+    }
+
+    body.chart-maximized .layout {
+      grid-template-columns: 1fr;
+    }
+
+    body.chart-maximized .side {
+      display: none;
+    }
+
+    body.chart-maximized .stage-wrap {
+      min-height: 78vh;
+    }
+
+    body.chart-only .hero,
+    body.chart-only .side,
+    body.chart-only .stats,
+    body.chart-only .controls {
+      display: none;
+    }
+
+    body.chart-only .shell {
+      width: min(1480px, calc(100% - 20px));
+      margin: 10px auto;
+    }
+
+    body.chart-only .layout {
+      grid-template-columns: 1fr;
+    }
+
+    body.chart-only .panel.chart-panel {
+      padding: 10px;
+    }
+
+    body.chart-only .stage-wrap {
+      min-height: 92vh;
+    }
+
     .controls,
     .stats {
       display: grid;
@@ -390,7 +430,16 @@
               <button id="forwardHistoryButton" class="ghost">Forward</button>
               <button id="latestHistoryButton" class="ghost">Live</button>
             </div>
+            <div class="button-row tight">
+              <button id="zoomInButton" class="ghost">Zoom In</button>
+              <button id="zoomOutButton" class="ghost">Zoom Out</button>
+              <button id="toggleChartSizeButton" class="ghost">Expand Chart</button>
+            </div>
+            <div class="button-row tight">
+              <button id="openChartWindowButton" class="ghost">Chart Window</button>
+            </div>
             <p id="historyStatus" class="status-text">Viewing latest candles.</p>
+            <p id="zoomStatus" class="status-text">Zoom 48 candles.</p>
           </div>
         </div>
       </section>
@@ -442,6 +491,6 @@
 
   <pre id="automationResult" class="sr-only"></pre>
 
-  <script type="module" src="./js/main.js"></script>
+  <script src="./js/bundle.js"></script>
 </body>
 </html>

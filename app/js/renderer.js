@@ -19,9 +19,13 @@ export class Renderer {
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    this.drawPriceChart(state, CHART_FRAME.x, CHART_FRAME.y, CHART_FRAME.width, CHART_FRAME.height);
-    this.drawScoreboard(state, SCOREBOARD_FRAME.x, SCOREBOARD_FRAME.y, SCOREBOARD_FRAME.width);
-    this.drawTape(state, TAPE_FRAME.x, TAPE_FRAME.y, TAPE_FRAME.width, TAPE_FRAME.height);
+    const chartFrame = this.getChartFrame(state);
+    this.drawPriceChart(state, chartFrame.x, chartFrame.y, chartFrame.width, chartFrame.height);
+
+    if (!state.isChartMaximized) {
+      this.drawScoreboard(state, SCOREBOARD_FRAME.x, SCOREBOARD_FRAME.y, SCOREBOARD_FRAME.width);
+      this.drawTape(state, TAPE_FRAME.x, TAPE_FRAME.y, TAPE_FRAME.width, TAPE_FRAME.height);
+    }
 
     ctx.fillStyle = "#5e6b75";
     ctx.font = "14px Georgia";
@@ -37,7 +41,7 @@ export class Renderer {
       ctx.fillText(
         `${state.position.side === "long" ? "LONG" : "SHORT"} ${state.position.units.toLocaleString()} @ ${formatPrice(state.position.entryPrice)}`,
         48,
-        398
+        state.isChartMaximized ? chartFrame.y + chartFrame.height + 28 : 398
       );
     }
 
@@ -67,6 +71,19 @@ export class Renderer {
     }
 
     ctx.restore();
+  }
+
+  getChartFrame(state) {
+    if (!state.isChartMaximized) {
+      return CHART_FRAME;
+    }
+
+    return {
+      x: 48,
+      y: 72,
+      width: this.canvas.width - 96,
+      height: this.canvas.height - 150
+    };
   }
 
   drawPriceChart(state, x, y, width, height) {

@@ -13,6 +13,8 @@ export const CANDLE_HISTORY_LIMIT = 240;
 export const TICKS_PER_CANDLE = 4;
 export const STARTUP_WARMUP_CANDLES = 80;
 export const HISTORY_STEP = 12;
+export const MIN_VISIBLE_CANDLES = 16;
+export const MAX_VISIBLE_CANDLES = 120;
 
 export const CHART_FRAME = {
   x: 48,

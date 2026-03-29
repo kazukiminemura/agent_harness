@@ -27,7 +27,12 @@ export class UiService {
       backHistoryButton: this.document.getElementById("backHistoryButton"),
       forwardHistoryButton: this.document.getElementById("forwardHistoryButton"),
       latestHistoryButton: this.document.getElementById("latestHistoryButton"),
+      zoomInButton: this.document.getElementById("zoomInButton"),
+      zoomOutButton: this.document.getElementById("zoomOutButton"),
+      toggleChartSizeButton: this.document.getElementById("toggleChartSizeButton"),
+      openChartWindowButton: this.document.getElementById("openChartWindowButton"),
       historyStatus: this.document.getElementById("historyStatus"),
+      zoomStatus: this.document.getElementById("zoomStatus"),
       logPanel: this.document.getElementById("logPanel"),
       indicatorScriptInput: this.document.getElementById("indicatorScriptInput"),
       applyIndicatorButton: this.document.getElementById("applyIndicatorButton"),
@@ -105,6 +110,19 @@ export class UiService {
       this.elements.historyStatus.textContent = `Dragging through ${state.historyOffset} candle(s) back.`;
     } else {
       this.elements.historyStatus.textContent = `Viewing ${state.historyOffset} candle(s) back from live.`;
+    }
+
+    if (this.elements.zoomStatus) {
+      this.elements.zoomStatus.textContent = `Zoom ${state.visibleCandleCount} candles.`;
+    }
+    if (this.elements.toggleChartSizeButton) {
+      this.elements.toggleChartSizeButton.textContent = state.isChartMaximized ? "Restore Layout" : "Expand Chart";
+    }
+    if (this.elements.zoomInButton) {
+      this.elements.zoomInButton.disabled = state.visibleCandleCount <= 16;
+    }
+    if (this.elements.zoomOutButton) {
+      this.elements.zoomOutButton.disabled = state.visibleCandleCount >= 120;
     }
   }
 }

@@ -2,8 +2,10 @@ import {
   DEFAULT_INDICATOR_SCRIPT,
   FRAME_MS,
   HISTORY_STEP,
+  MAX_VISIBLE_CANDLES,
   MARKET_UPDATE_MS,
   MAX_UNITS,
+  MIN_VISIBLE_CANDLES,
   MIN_UNITS,
   UNIT_STEP,
   STARTING_CASH
@@ -39,6 +41,7 @@ export class AppController {
   }
 
   initialize() {
+    this.applyQueryLayout();
     this.bindEvents();
     this.ui.indicatorScriptInput.value = this.state.indicatorScript;
     this.resetGame();
@@ -56,6 +59,34 @@ export class AppController {
     this.window.advanceTime = (ms) => this.advanceTime(ms);
   }
 
+  isChartOnlyMode() {
+    return new URLSearchParams(this.window.location.search).get("chart-only") === "1";
+  }
+
+  applyQueryLayout() {
+    if (this.isChartOnlyMode()) {
+      this.document.body.classList.add("chart-only");
+      this.state.isChartMaximized = true;
+      this.applyChartLayout();
+    }
+  }
+
+  applyChartLayout() {
+    if (this.state.isChartMaximized) {
+      this.document.body.classList.add("chart-maximized");
+      if (this.document.fullscreenElement !== this.canvas.parentElement) {
+        this.canvas.width = 1280;
+        this.canvas.height = 760;
+      }
+    } else {
+      this.document.body.classList.remove("chart-maximized");
+      if (this.document.fullscreenElement !== this.canvas.parentElement) {
+        this.canvas.width = 960;
+        this.canvas.height = 540;
+      }
+    }
+  }
+
   bindEvents() {
     this.ui.buyButton.addEventListener("click", () => this.openPosition("long"));
     this.ui.sellButton.addEventListener("click", () => this.openPosition("short"));
@@ -64,6 +95,12 @@ export class AppController {
     this.ui.backHistoryButton.addEventListener("click", () => this.setHistoryOffset(this.state.historyOffset + HISTORY_STEP));
     this.ui.forwardHistoryButton.addEventListener("click", () => this.setHistoryOffset(this.state.historyOffset - HISTORY_STEP));
     this.ui.latestHistoryButton.addEventListener("click", () => this.setHistoryOffset(0));
+    this.ui.zoomInButton.addEventListener("click", () => this.zoomIn());
+    this.ui.zoomOutButton.addEventListener("click", () => this.zoomOut());
+    this.ui.toggleChartSizeButton.addEventListener("click", () => this.toggleChartSize());
+    if (this.ui.openChartWindowButton) {
+      this.ui.openChartWindowButton.addEventListener("click", () => this.openChartWindow());
+    }
     this.ui.applyIndicatorButton.addEventListener("click", () => this.handleIndicatorApply());
 
     this.canvas.addEventListener("pointerdown", (event) => {
@@ -76,6 +113,7 @@ export class AppController {
     this.canvas.addEventListener("pointerup", () => this.endHistoryDrag());
     this.canvas.addEventListener("pointercancel", () => this.endHistoryDrag());
     this.canvas.addEventListener("lostpointercapture", () => this.endHistoryDrag());
+    this.canvas.addEventListener("wheel", (event) => this.handleWheelZoom(event), { passive: false });
 
     this.document.addEventListener("keydown", (event) => {
       if (event.key.toLowerCase() === "f") {
@@ -186,6 +224,10 @@ export class AppController {
 
   resetGame() {
     resetSession(this.state);
+    if (this.isChartOnlyMode()) {
+      this.state.isChartMaximized = true;
+    }
+    this.applyChartLayout();
     try {
       this.applyIndicatorScript(this.state.indicatorScript, { silent: true });
     } catch (error) {
@@ -229,6 +271,10 @@ export class AppController {
     this.draw();
   }
 
+  getChartPixelWidth() {
+    return this.state.isChartMaximized ? this.canvas.width - 96 : 620;
+  }
+
   beginHistoryDrag(clientX) {
     this.state.dragState = { startX: clientX, startOffset: this.state.historyOffset };
     this.canvas.classList.add("dragging");
@@ -239,7 +285,12 @@ export class AppController {
     if (!this.state.dragState) {
       return;
     }
-    const candleShift = calculateDragShift(this.state.dragState.startX, clientX);
+    const candleShift = calculateDragShift(
+      this.state.dragState.startX,
+      clientX,
+      this.state.visibleCandleCount,
+      this.getChartPixelWidth()
+    );
     this.setHistoryOffset(this.state.dragState.startOffset + candleShift);
   }
 
@@ -258,6 +309,44 @@ export class AppController {
 
   draw() {
     this.renderer.draw(this.state);
+  }
+
+  zoomIn() {
+    this.state.visibleCandleCount = Math.max(MIN_VISIBLE_CANDLES, this.state.visibleCandleCount - HISTORY_STEP);
+    this.state.historyOffset = clampHistoryOffset(this.state, this.state.historyOffset);
+    this.syncHud();
+    this.draw();
+  }
+
+  zoomOut() {
+    this.state.visibleCandleCount = Math.min(MAX_VISIBLE_CANDLES, this.state.visibleCandleCount + HISTORY_STEP);
+    this.state.historyOffset = clampHistoryOffset(this.state, this.state.historyOffset);
+    this.syncHud();
+    this.draw();
+  }
+
+  toggleChartSize() {
+    this.state.isChartMaximized = !this.state.isChartMaximized;
+    this.applyChartLayout();
+    this.syncHud();
+    this.draw();
+  }
+
+  handleWheelZoom(event) {
+    event.preventDefault();
+    if (event.deltaY < 0) {
+      this.zoomIn();
+      return;
+    }
+    if (event.deltaY > 0) {
+      this.zoomOut();
+    }
+  }
+
+  openChartWindow() {
+    const url = new URL(this.window.location.href);
+    url.searchParams.set("chart-only", "1");
+    this.window.open(url.toString(), "forex-chart-window", "width=1500,height=950,resizable=yes,scrollbars=no");
   }
 
   resizeCanvasForFullscreen() {
@@ -318,6 +407,11 @@ export class AppController {
         offset: this.state.historyOffset,
         maxOffset: getMaxHistoryOffset(this.state),
         visibleCandles: getVisibleCandles(this.state).length
+      },
+      chartView: {
+        zoomCandles: this.state.visibleCandleCount,
+        maximized: this.state.isChartMaximized,
+        separateWindowMode: this.isChartOnlyMode()
       },
       indicators: this.state.indicators.map((indicator) => ({
         title: indicator.title,

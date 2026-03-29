@@ -58,6 +58,8 @@ export function createInitialState(defaultIndicatorScript) {
     candles: createInitialCandles(),
     ticksIntoCandle: 0,
     historyOffset: 0,
+    visibleCandleCount: CANDLE_VIEW_COUNT,
+    isChartMaximized: false,
     indicatorScript: defaultIndicatorScript,
     indicatorMeta: { name: "Trend Pack" },
     indicators: [],
@@ -130,6 +132,8 @@ export function resetSession(state) {
   state.candles = generateBootstrapCandles();
   state.price = state.candles[state.candles.length - 1].close;
   state.historyOffset = 0;
+  state.visibleCandleCount = CANDLE_VIEW_COUNT;
+  state.isChartMaximized = false;
   state.ticksIntoCandle = TICKS_PER_CANDLE;
   state.log = [];
   state.dragState = null;
